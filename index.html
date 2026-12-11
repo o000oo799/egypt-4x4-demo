@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Египет 4×4 — демо</title>
   <link rel="stylesheet" href="style.css">
-  <script src="game.js?v=2c32086e" defer></script>
+  <script src="game.js?v=2c32086e-no-figure" defer></script>
 </head>
 <body>
   <main id="stage" aria-label="Египет 4×4">
@@ -33,29 +33,6 @@
         <button aria-pressed="false" data-action="money">На деньги</button>
       </div>
     </div>
-    <svg id="result-effect" class="layer" viewBox="0 0 1080 1920" aria-hidden="true" hidden>
-      <defs>
-        <image id="girl-art" href="girl.webp" width="945" height="1663"/>
-        <mask id="girl-alpha" maskUnits="userSpaceOnUse" x="0" y="0" width="945" height="1663" style="mask-type:alpha">
-          <use href="#girl-art"/>
-        </mask>
-      </defs>
-      <g transform="translate(2360.577 1920)">
-        <g id="girl-travel">
-          <g transform="scale(.8929573)">
-            <g transform="translate(-30.87909 100.35533)">
-              <g id="girl-tint">
-                <g transform="scale(1.124294) translate(-480.61 -1649.57)">
-                  <rect width="945" height="1663" mask="url(#girl-alpha)" fill="currentColor"/>
-                </g>
-              </g>
-            </g>
-            <image href="shadow.webp" x="-494" y="-1679" width="980" height="1703"/>
-            <use href="#girl-art" x="-493.19" y="-1646.7"/>
-          </g>
-        </g>
-      </g>
-    </svg>
     <img class="layer" src="05_bottom_menu.png" alt="">
     <div id="controls"></div>
     <div id="values"></div>
