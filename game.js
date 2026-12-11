@@ -204,40 +204,6 @@ function playTone(frequency) {
   oscillator.stop(audio.currentTime + .13);
 }
 
-// Motion and tint keyframes from the win/loss clips in the Spine 4.3 export.
-async function playResultEffect(outcome) {
-  const effect = document.querySelector('#result-effect');
-  effect.dataset.outcome = outcome;
-  effect.removeAttribute('hidden');
-  // The new export spans 40 frames at 30 fps.
-  const timing = { duration: 40 * 1000 / 30, fill: 'both' };
-  const [easeIn, easeOut] = outcome === 'win'
-    ? ['cubic-bezier(0.107111, 0.687549, 0.660606, 1)', 'cubic-bezier(0.333333, 0, 0.67933, 0.073356)']
-    : ['cubic-bezier(0.107463, 0.687549, 0.65949, 1)', 'cubic-bezier(0.33443, 0, 0.678275, 0.073356)'];
-  const travel = document.querySelector('#girl-travel').animate([
-    { offset: 0, transform: 'translateX(0px)', easing: easeIn },
-    { offset: 11 / 40, transform: 'translateX(-1578.5697px)' },
-    { offset: 32 / 40, transform: 'translateX(-1578.5697px)', easing: easeOut },
-    { offset: 1, transform: 'translateX(0px)' },
-  ], timing);
-  const tint = document.querySelector('#girl-tint').animate([
-    { offset: 0, opacity: 0, transform: 'translate(0px,0px)' },
-    { offset: 10 / 40, opacity: 0 },
-    { offset: 14 / 40, opacity: 1, transform: 'translate(0px,0px)' },
-    { offset: 21 / 40, transform: 'translate(-39.21664px,68.3138px)' },
-    { offset: 27 / 40, transform: 'translate(13.979584px,15.117516px)' },
-    { offset: 37 / 40, transform: 'translate(77.81485px,78.95326px)' },
-    { offset: 1, opacity: 1, transform: 'translate(77.81485px,78.95326px)' },
-  ], timing);
-  try {
-    await Promise.all([travel.finished, tint.finished]);
-  } finally {
-    effect.setAttribute('hidden', '');
-    travel.cancel();
-    tint.cancel();
-  }
-}
-
 async function settle(round) {
   const frequencies = new Map();
   for (const number of round.rolls) {
@@ -256,12 +222,8 @@ async function settle(round) {
   refresh();
   playTone(round.payout ? 660 : 240);
   document.querySelector('#announcement').textContent = status.textContent;
-  try {
-    await playResultEffect(round.payout > 0 ? 'win' : 'loss');
-  } finally {
-    state.showingResult = false;
-    refresh();
-  }
+  state.showingResult = false;
+  refresh();
 
   if (state.history.length % config.reminderEvery === 0) {
     state.autoRemaining = 0;
