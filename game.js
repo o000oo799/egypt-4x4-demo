@@ -1,9 +1,9 @@
 'use strict';
 
 const config = {
-  initialBalance: 10_000,
+  initialBalance: 48_151,
   reminderEvery: 5,
-  stakes: [20, 50, 100, 200, 500, 1000, 2000, 10000],
+  stakes: [20, 50, 200, 1000, 2000, 10000],
   // М. Драконов.xlsx, Лист1!A7:G19. Columns are die faces 1–6.
   payouts: new Map([
     [4, [0, 0, 0, 0, 0.1, 0.2]],
@@ -31,7 +31,7 @@ const previous = $('previous'), next = $('next'), result = $('result');
 const increase = $('increase'), decrease = $('decrease'), play = $('play'), auto = $('auto');
 const money = amount => amount.toLocaleString('ru-RU') + ' ₽';
 const state = {
-  stakeIndex: 0, balance: config.initialBalance, history: [], round: null,
+  stakeIndex: 2, balance: config.initialBalance, history: [], round: null,
   rolling: false, showingResult: false, viewedRoll: 0, autoRemaining: 0, sound: false
 };
 let audio;
@@ -97,11 +97,13 @@ function refresh() {
   coefficient.textContent = round?.multiplier || '0.0';
   statusLabel.textContent = round ? 'Бросок ' + (state.viewedRoll + 1) : 'Игра не начата';
   const start = state.viewedRoll * 2;
-  dice.innerHTML = die(round?.rolls[start]) + die(round?.rolls[start + 1]);
+  const pair = round?.order?.slice(start, start + 2) ?? [start, start + 1];
+  dice.innerHTML = pair.map(i => die(round?.rolls[i])).join('');
+  play.setAttribute('aria-busy', state.rolling || state.showingResult);
   previous.disabled = !round || state.rolling || !state.viewedRoll;
   next.disabled = !round || state.rolling || state.viewedRoll >= 7;
   field.classList.toggle('won', Boolean(round?.payout));
-  result.textContent = !round?.payout ? '' : '+' + money(round.payout);
+  if (!state.showingResult) result.textContent = '';
   result.classList.toggle('show', state.showingResult && !!round?.payout);
   auto.textContent = state.autoRemaining ? '■ ' + state.autoRemaining : 'Ⓐ';
   increase.disabled = locked || state.stakeIndex === config.stakes.length - 1;
@@ -115,10 +117,10 @@ function refresh() {
   winRoute.setAttribute('d', round?.multiplier > 0 && !state.rolling
     ? winningPath(round.rolls, round.match) : '');
   tiles.forEach((tile, index) => {
-    const revealed = Boolean(round && index < round.rolls.length);
+    const revealed = Boolean(round && round.rolls[index] !== undefined);
     tile.button.disabled = !revealed || state.rolling;
     tile.button.setAttribute('aria-label', revealed ? 'Ячейка ' + (index + 1) + ', число ' + round.rolls[index] : 'Ячейка ' + (index + 1));
-    tile.button.setAttribute('aria-pressed', revealed && !state.rolling && Math.floor(index / 2) === state.viewedRoll);
+    tile.button.setAttribute('aria-pressed', revealed && !state.rolling && pair.includes(index));
     const winner = revealed && !state.rolling && round.multiplier > 0 && round.rolls[index] === round.match;
     tile.button.classList.toggle('match', winner);
     tile.cutout.style.display = winner ? '' : 'none';
@@ -162,9 +164,19 @@ async function settle(round) {
   state.rolling = false;
   state.showingResult = true;
   refresh();
+  if (round.payout) {
+    const start = performance.now();
+    const countUp = now => {
+      if (!state.showingResult || state.round !== round) return;
+      const t = Math.min(1, (now - start) / 480);
+      result.textContent = '+' + money(Math.round(round.payout * (1 - (1 - t) ** 3))).replace(' ₽', '₽');
+      if (t < 1) requestAnimationFrame(countUp);
+    };
+    requestAnimationFrame(countUp);
+  }
   playTone(round.payout ? 660 : 240);
   document.querySelector('#announcement').textContent = round.payout ? 'Выплата ' + money(round.payout) : 'Без выплаты';
-  await new Promise(resolve => setTimeout(resolve, round.payout ? 1250 : 400));
+  await new Promise(resolve => setTimeout(resolve, round.payout ? 1850 : 450));
   state.showingResult = false;
   refresh();
 
@@ -181,7 +193,13 @@ async function settle(round) {
 
 async function startRound() {
   if (state.rolling || state.showingResult) return;
-  const round = { stake: stakeAmount(), rolls: [] };
+  // The positions are independent of the two dice values in each throw.
+  const order = tiles.map((_, i) => i);
+  for (let i = order.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  const round = { stake: stakeAmount(), rolls: [], order };
   if (round.stake > state.balance) {
     state.autoRemaining = 0;
     refresh();
@@ -196,17 +214,21 @@ async function startRound() {
   tiles.forEach((_, index) => setTile(index));
   refresh();
   playTone(330);
+  await new Promise(resolve => setTimeout(resolve, 270));
   for (let pair = 0; pair < 8; pair++) {
-    await new Promise(resolve => setTimeout(resolve, 210));
+
     state.viewedRoll = pair;
     for (let j = 0; j < 2; j++) {
       const roll = 1 + Math.floor(Math.random() * 6);
-      setTile(round.rolls.length, roll, true);
-      round.rolls.push(roll);
+      const slot = order[pair * 2 + j];
+      round.rolls[slot] = roll;
+      setTile(slot, roll, true);
+      refresh();
+      await new Promise(resolve => setTimeout(resolve, 290));
     }
     refresh();
   }
-  await new Promise(resolve => setTimeout(resolve, 230));
+
   await settle(round);
 }
 
@@ -257,7 +279,7 @@ function openPanel(name, insufficient = false) {
 
 function viewRound(round) {
   state.round = round;
-  state.viewedRoll = 0;
+  state.viewedRoll = 7;
   round.rolls.forEach((roll, index) => setTile(index, roll));
   refresh();
 }
@@ -273,7 +295,7 @@ stage.addEventListener('click', async event => {
     case 'play': startRound(); return;
     case 'previous': state.viewedRoll -= 1; break;
     case 'next': state.viewedRoll += 1; break;
-    case 'inspect': state.viewedRoll = Math.floor(Number(index) / 2); break;
+    case 'inspect': state.viewedRoll = Math.floor(state.round.order.indexOf(Number(index)) / 2); break;
     case 'close': panel.close(); return;
     case 'demo': if (panel.open) panel.close(); return;
     case 'wallet': openPanel('wallet'); return;
