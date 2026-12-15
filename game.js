@@ -3,135 +3,77 @@
 const config = {
   initialBalance: 10_000,
   reminderEvery: 5,
-  stakes: [100, 500, 1000, 2000],
-  payouts: new Map([[4,[0,0,0,0,0.1,0.2]],[5,[0.3,0.5,0.7,0.9,1.1,1.3]],[6,[1.5,1.7,1.9,2,2.2,2.4]],[7,[3,3.5,4,4.5,5,5.5]],[8,[6,7,8,9,10,11]],[9,[12,14,16,18,20,22]],[10,[25,29,33,37,41,45]],[11,[55,60,65,70,75,80]],[12,[125,150,175,200,225,250]],[13,[500,650,800,950,1100,1250]],[14,[1500,2000,2500,3000,3500,4000]],[15,[4500,5000,5500,6000,6500,7000]],[16,[7500,8000,8500,9000,9500,9999]]]),
+  stakes: [20, 50, 100, 200, 500, 1000, 2000, 10000],
+  // М. Драконов.xlsx, Лист1!A7:G19. Columns are die faces 1–6.
+  payouts: new Map([
+    [4, [0, 0, 0, 0, 0.1, 0.2]],
+    [5, [0.3, 0.5, 0.7, 0.9, 1.1, 1.3]],
+    [6, [1.5, 1.7, 1.9, 2, 2.2, 2.4]],
+    [7, [3, 3.5, 4, 4.5, 5, 5.5]],
+    [8, [6, 7, 8, 9, 10, 11]],
+    [9, [12, 14, 16, 18, 20, 22]],
+    [10, [25, 29, 33, 37, 41, 45]],
+    [11, [55, 60, 65, 70, 75, 80]],
+    [12, [125, 150, 175, 200, 225, 250]],
+    [13, [500, 650, 800, 950, 1100, 1250]],
+    [14, [1500, 2000, 2500, 3000, 3500, 4000]],
+    [15, [4500, 5000, 5500, 6000, 6500, 7000]],
+    [16, [7500, 8000, 8500, 9000, 9500, 9999]]
+  ]),
 };
 const stage = document.querySelector('#stage');
 const panel = document.querySelector('#panel');
 const panelContent = document.querySelector('#panel-content');
-const controls = document.querySelector('#controls');
-const values = document.querySelector('#values');
-const topPanel = document.querySelector('#top-panel');
-const field = document.querySelector('#field');
-const money = amount => new Intl.NumberFormat('ru-RU').format(amount) + ' ₽';
+const $ = id => document.getElementById(id);
+const field = $('field'), stake = $('stake'), balance = $('balance');
+const coefficient = $('coef'), statusLabel = $('status'), dice = $('dice');
+const previous = $('previous'), next = $('next'), result = $('result');
+const increase = $('increase'), decrease = $('decrease'), play = $('play'), auto = $('auto');
+const money = amount => amount.toLocaleString('ru-RU') + ' ₽';
 const state = {
-  stakeIndex: 2,
-  balance: config.initialBalance,
-  history: [],
-  round: null,
-  rolling: false,
-  showingResult: false,
-  viewedRoll: 0,
-  autoRemaining: 0,
-  sound: false,
+  stakeIndex: 0, balance: config.initialBalance, history: [], round: null,
+  rolling: false, showingResult: false, viewedRoll: 0, autoRemaining: 0, sound: false
 };
 let audio;
 let currentPanel = '';
 
-function place(element, x, y, width, height) {
-  element.classList.add('rect');
-  element.style.left = 100 * x / 1080 + '%';
-  element.style.top = 100 * y / 1920 + '%';
-  element.style.width = 100 * width / 1080 + '%';
-  element.style.height = 100 * height / 1920 + '%';
-  return element;
+function die(face) {
+  const dots = [[],[5],[1,9],[1,5,9],[1,3,7,9],[1,3,5,7,9],[1,3,4,6,7,9]];
+  const contents = face ? dots[face].map(n =>
+    '<i style="grid-area:' + Math.ceil(n/3) + '/' + ((n-1)%3+1) + '"></i>').join('') : '?';
+  return '<span class="die" role="img" aria-label="' + (face || 'Нет броска') + '">' + contents + '</span>';
 }
 
-function addButton(action, label, box, options = {}) {
+const chips = config.stakes.map((amount,index) => {
   const button = document.createElement('button');
-  button.type = 'button';
-  button.dataset.action = action;
-  button.className = 'hit ' + (options.className || '');
-  button.setAttribute('aria-label', label);
-  if (options.label) button.textContent = options.label;
-  if (options.node) button.dataset.nodeId = options.node;
-  const parent = options.parent ?? controls;
-  parent.append(place(button, ...box));
-  return button;
-}
-
-function addValue(className, box, parent = values) {
-  const value = document.createElement('span');
-  value.className = 'value ' + className;
-  parent.append(place(value, ...box));
-  return value;
-}
-
-const stake = addValue('', [122, 1550, 119, 50]);
-const balance = addValue('', [657, 1550, 165, 50]);
-addValue('balance-label', [657, 1510, 164, 33]).textContent = 'ДЕМО-БАЛАНС';
-const coefficient = addValue('', [280, 427, 101, 55], topPanel);
-const status = addValue('status', [467, 380, 177, 42], topPanel);
-const platePreview = addValue('plate-preview', [502, 426, 102, 48], topPanel);
-platePreview.setAttribute('role', 'img');
-const dieFaces = ['⚀', '⚁', '⚂', '⚃', '⚄', '⚅'];
-
-function showDice(total) {
-  platePreview.hidden = total === undefined;
-  if (total === undefined) return;
-  const faces = [total];
-  platePreview.textContent = faces.map(face => dieFaces[face - 1]).join('');
-  platePreview.setAttribute('aria-label', 'Кубики: ' + faces.join(' + '));
-}
-addButton('payouts', 'Таблица выплат', [354, 378, 52, 48], { node: '48:1609', parent: topPanel });
-const previous = addButton('previous', 'Предыдущий бросок', [438, 422, 51, 57], { node: '48:1609', parent: topPanel });
-const next = addButton('next', 'Следующий бросок', [620, 422, 53, 57], { node: '48:1609', parent: topPanel });
-addButton('menu', 'Меню', [28, 1507, 91, 87], { node: '48:1642' });
-const increase = addButton('increase', 'Увеличить ставку', [243, 1505, 54, 48], { node: '48:1642' });
-const decrease = addButton('decrease', 'Уменьшить ставку', [243, 1554, 54, 48], { node: '48:1642' });
-const chips = config.stakes.map((amount, index) => {
-  const button = addButton('chip', 'Ставка ' + money(amount),
-    [300 + (index % 2) * 76, 1508 + Math.floor(index / 2) * 48, 74, 42],
-    { label: String(amount), className: 'chip', node: '48:1669' });
+  button.dataset.action = 'chip';
   button.dataset.index = index;
+  button.textContent = money(amount);
+  $('chips').append(button);
   return button;
 });
-const play = addButton('play', 'Ставка — начать раунд', [469, 1469, 169, 169], { node: '54:1394' });
-addButton('wallet', 'Демо-баланс', [829, 1512, 76, 82], { node: '74:3343' });
-const auto = addButton('auto', 'Автоигра', [914, 1516, 73, 74], {
-  node: '74:3333', className: 'utility',
-});
-const full = addButton('full', 'Полный экран', [990, 1512, 64, 84], { node: '48:1642' });
 
-const columns = [[193, 178], [368, 177], [543, 175], [716, 178]];
-const rows = [[626, 178], [812, 179], [999, 181], [1189, 181]];
-const outsidePlates = document.querySelector('#outside-plates');
-const winRoute = document.querySelector('#win-route');
-const tiles = Array.from({ length: 16 }, (_, index) => {
-  const row = Math.floor(index / 4);
-  const column = index % 4;
-  const [x, width] = columns[column];
-  const [y, height] = rows[row];
-  const cutout = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
-  cutout.setAttribute('cx', x + width / 2);
-  cutout.setAttribute('cy', y + height / 2);
-  cutout.setAttribute('rx', width / 2);
-  cutout.setAttribute('ry', height / 2);
+const columns = [0,1,2,3].map(i => [i * 100 + 5, 90]);
+const rows = columns;
+const winRoute = $('win-route');
+const tiles = Array.from({length:16}, (_,index) => {
+  const button = document.createElement('button');
+  button.dataset.action = 'inspect';
+  button.dataset.index = index;
+  field.append(button);
+  const cutout = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  cutout.setAttribute('cx', index % 4 * 100 + 50);
+  cutout.setAttribute('cy', Math.floor(index / 4) * 100 + 50);
+  cutout.setAttribute('r', 44);
   cutout.setAttribute('fill', 'black');
-  outsidePlates.append(cutout);
-  const holder = place(document.createElement('div'), x, y, width, height);
-  holder.classList.add('tile-seat');
-  const back = document.createElement('img');
-  back.className = 'turn-back';
-  back.src = 'def_pl.png';
-  back.alt = '';
-  const face = document.createElement('img');
-  face.className = 'tile-face arriving';
-  face.src = 'def_pl.png';
-  face.alt = '';
-  holder.append(back, face);
-  field.append(holder);
-  const button = addButton('inspect', 'Ячейка ' + (index + 1), [x + 7, y + 7, width - 14, height - 14]);
-  button.dataset.index = index;
-  return { face, button, cutout };
+  $('outside-plates').append(cutout);
+  return {button, cutout};
 });
 
 function stakeAmount() {
   return config.stakes[state.stakeIndex];
 }
 
-// Within each row the path is monotone. A link to the next occupied row
-// stays between the two rows, so it cannot cross another segment.
 function winningPath(rolls, match) {
   const points = [];
   let reverse = false;
@@ -149,16 +91,19 @@ function winningPath(rolls, match) {
 
 function refresh() {
   const round = state.round;
-  const selected = round?.rolls[state.viewedRoll];
   const locked = state.rolling || state.showingResult || state.autoRemaining > 0;
   stake.textContent = money(stakeAmount());
   balance.textContent = money(state.balance);
-  coefficient.textContent = round && !state.rolling ? String(round.multiplier) : '0.0';
-  status.textContent = state.rolling ? 'Ячейка ' + (state.viewedRoll + 1) + ' / 16'
-    : round ? (round.payout ? 'Выплата ' + money(round.payout) : 'Без выплаты') : 'Игра не начата';
-  showDice(selected);
-  previous.disabled = !round || state.rolling || state.viewedRoll === 0;
-  next.disabled = !round || state.rolling || state.viewedRoll === round.rolls.length - 1;
+  coefficient.textContent = round?.multiplier || '0.0';
+  statusLabel.textContent = round ? 'Бросок ' + (state.viewedRoll + 1) : 'Игра не начата';
+  const start = state.viewedRoll * 2;
+  dice.innerHTML = die(round?.rolls[start]) + die(round?.rolls[start + 1]);
+  previous.disabled = !round || state.rolling || !state.viewedRoll;
+  next.disabled = !round || state.rolling || state.viewedRoll >= 7;
+  field.classList.toggle('won', Boolean(round?.payout));
+  result.textContent = !round?.payout ? '' : '+' + money(round.payout);
+  result.classList.toggle('show', state.showingResult && !!round?.payout);
+  auto.textContent = state.autoRemaining ? '■ ' + state.autoRemaining : 'Ⓐ';
   increase.disabled = locked || state.stakeIndex === config.stakes.length - 1;
   decrease.disabled = locked || state.stakeIndex === 0;
   play.disabled = locked;
@@ -173,21 +118,18 @@ function refresh() {
     const revealed = Boolean(round && index < round.rolls.length);
     tile.button.disabled = !revealed || state.rolling;
     tile.button.setAttribute('aria-label', revealed ? 'Ячейка ' + (index + 1) + ', число ' + round.rolls[index] : 'Ячейка ' + (index + 1));
-    tile.face.classList.toggle('inspected', revealed && !state.rolling && index === state.viewedRoll);
+    tile.button.setAttribute('aria-pressed', revealed && !state.rolling && Math.floor(index / 2) === state.viewedRoll);
     const winner = revealed && !state.rolling && round.multiplier > 0 && round.rolls[index] === round.match;
-    tile.face.classList.toggle('match', winner);
+    tile.button.classList.toggle('match', winner);
     tile.cutout.style.display = winner ? '' : 'none';
   });
 }
 
 function setTile(index, roll, turn = false) {
-  const { face } = tiles[index];
-  face.classList.remove('arriving');
-  face.parentElement.classList.toggle('turning', turn);
-  face.src = roll === undefined
-    ? 'def_pl.png'
-    : 'plate_' + String(roll).padStart(2, '0') + '.png';
-  face.classList.toggle('revealed', roll !== undefined);
+  const button = tiles[index].button;
+  button.textContent = roll ?? '';
+  button.dataset.face = roll ?? '';
+  button.classList.toggle('turn', turn);
 }
 
 function playTone(frequency) {
@@ -221,7 +163,8 @@ async function settle(round) {
   state.showingResult = true;
   refresh();
   playTone(round.payout ? 660 : 240);
-  document.querySelector('#announcement').textContent = status.textContent;
+  document.querySelector('#announcement').textContent = round.payout ? 'Выплата ' + money(round.payout) : 'Без выплаты';
+  await new Promise(resolve => setTimeout(resolve, round.payout ? 1250 : 400));
   state.showingResult = false;
   refresh();
 
@@ -253,15 +196,17 @@ async function startRound() {
   tiles.forEach((_, index) => setTile(index));
   refresh();
   playTone(330);
-  for (let index = 0; index < tiles.length; index += 1) {
-    await new Promise(resolve => setTimeout(resolve, 62));
-    const roll = 1 + Math.floor(Math.random() * 6);
-    round.rolls.push(roll);
-    state.viewedRoll = index;
-    setTile(index, roll, true);
+  for (let pair = 0; pair < 8; pair++) {
+    await new Promise(resolve => setTimeout(resolve, 210));
+    state.viewedRoll = pair;
+    for (let j = 0; j < 2; j++) {
+      const roll = 1 + Math.floor(Math.random() * 6);
+      setTile(round.rolls.length, roll, true);
+      round.rolls.push(roll);
+    }
     refresh();
   }
-  state.viewedRoll = 0;
+  await new Promise(resolve => setTimeout(resolve, 230));
   await settle(round);
 }
 
@@ -277,15 +222,19 @@ function openPanel(name, insufficient = false) {
   const history = state.history.map((round, index) =>
     panelButton('history-' + index, 'Раунд ' + (state.history.length - index) +
       ' · ' + money(round.stake) + ' → ' + money(round.payout))).join('');
-  const payouts = [...config.payouts].map(([count, multiplier]) =>
-    '<tr><td>' + count + '</td>' + multiplier.map(value => '<td>' + (value ? value.toLocaleString('ru-RU') : '—') + '</td>').join('') + '</tr>').join('');
+  const payouts = [1,2,3,4,5,6].map(face => {
+    const rows = [...config.payouts].filter(([, values]) => values[face - 1]);
+    return '<tbody>' + rows.map(([count, values], i) =>
+      '<tr>' + (i ? '' : '<th scope="rowgroup" rowspan="' + rows.length + '">' + die(face) + '</th>') +
+      '<td>' + count + '</td><td>' + values[face - 1].toFixed(2) + '</td></tr>').join('') + '</tbody>';
+  }).join('');
   const screens = {
-    payouts: ['Таблица выплат', '<p>Для расчёта выбирается наибольший коэффициент из всех выпавших значений кубика. Выплата равна ставке, умноженной на этот коэффициент.</p><table><thead><tr><th rowspan="2">Количество совпадений</th><th colspan="6">Значения кубика</th></tr><tr><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr></thead><tbody>' + payouts + '</tbody></table>'],
+    payouts: ['Совпадения', '<table><thead><tr><th>Кубик</th><th>Совпадения</th><th>Коэффициент</th></tr></thead>' + payouts + '</table>'],
     menu: ['Меню', panelButton('rules', 'Правила игры') + panelButton('training', 'Обучение') +
-      panelButton('history', 'История') + panelButton('wallet', 'Демо-баланс') +
+      panelButton('payouts', 'Совпадения') + panelButton('full', 'Полный экран') + panelButton('history', 'История') + panelButton('wallet', 'Демо-баланс') +
       panelButton('sound', 'Звук: ' + (state.sound ? 'вкл.' : 'выкл.'))],
     rules: ['Правила игры', '<h3>1. Условие выигрыша</h3><p>Ставка выигрывает, если хотя бы одно значение от 1 до 4 выпадает пять или более раз либо значение 5 или 6 выпадает четыре или более раз.</p><h3>2. Порядок игры</h3><p>Чтобы сделать ставку, выберите её сумму и нажмите кнопку «Ставка».</p><p>В каждом раунде учитываются результаты 8 бросков двух кубиков на турнирах по нардам. Каждый бросок даёт два значения. Всего на игровом поле последовательно отображаются 16 значений. Раунд завершается после отображения всех значений.</p><h3>3. Расчёт выигрыша</h3><p>По завершении раунда система подсчитывает, сколько раз выпало каждое значение кубика от 1 до 6, и определяет соответствующие коэффициенты по таблице «Совпадения». Если выигрышным условиям соответствуют несколько значений кубика, для расчёта выигрыша выбирается наибольший коэффициент. Коэффициенты не суммируются.</p><p>Сумма выигрыша равна сумме ставки, умноженной на наибольший коэффициент. При равных коэффициентах выбирается значение с большим количеством совпадений, а при равном количестве совпадений — большее значение кубика.</p><p>Например, если значение 6 выпало 12 раз, этому количеству соответствует коэффициент 250, сумма выигрыша равна сумме ставки, умноженной на 250.</p><p>Если каждое значение кубиков от 1 до 4 выпало не более четырех раз, а для значения кубиков 5 и 6 не более трех, ставка проигрывает.</p><h3>4. Источник результатов</h3><p>Для расчёта ставок используются результаты бросков кубиков, зафиксированные во время матчей турниров Федерации нард России.</p><h3>5. Возврат ставки и история раундов</h3><p>При прекращении передачи данных о бросках, приостановке или отмене матча сумма ставки возвращается автоматически.</p><p>Результаты прошедших раундов доступны в разделе «История».</p><p><strong>Демоверсия:</strong> броски моделируются случайно, подключение к турнирам и автоматический возврат при остановке реального матча не реализованы. Средства виртуальные.</p>' + panelButton('payouts', 'Совпадения')],
-    training: ['Обучение', '<ol><li>Выберите сумму ставки.</li><li>Нажмите «Ставка», чтобы открыть 16 значений от 1 до 6 (8 пар кубиков).</li><li>После раунда выберите ячейку или используйте стрелки, чтобы посмотреть выпавшее число.</li></ol>' + panelButton('close', 'Понятно', true)],
+    training: ['Обучение', '<ol><li>Выберите сумму ставки.</li><li>Нажмите «Ставка», чтобы открыть 16 значений от 1 до 6 (8 пар кубиков).</li><li>После раунда выберите ячейку или используйте стрелки, чтобы посмотреть пару кубиков.</li></ol>' + panelButton('close', 'Понятно', true)],
     history: ['История демо', history || '<p>Завершённых раундов пока нет.</p>'],
     wallet: ['Демо-баланс', (insufficient ? '<p>Для этой ставки не хватает средств.</p>' : '') +
       '<p>Доступно ' + money(state.balance) + ' виртуальных средств.</p>' +
@@ -301,6 +250,7 @@ function openPanel(name, insufficient = false) {
   currentPanel = name;
   document.querySelector('#panel-title').textContent = screens[name][0];
   panelContent.innerHTML = screens[name][1];
+  panelContent.scrollTop = 0;
   if (!panel.open) panel.showModal();
   panel.querySelector('button').focus();
 }
@@ -323,7 +273,7 @@ stage.addEventListener('click', async event => {
     case 'play': startRound(); return;
     case 'previous': state.viewedRoll -= 1; break;
     case 'next': state.viewedRoll += 1; break;
-    case 'inspect': state.viewedRoll = Number(index); break;
+    case 'inspect': state.viewedRoll = Math.floor(Number(index) / 2); break;
     case 'close': panel.close(); return;
     case 'demo': if (panel.open) panel.close(); return;
     case 'wallet': openPanel('wallet'); return;
@@ -346,7 +296,7 @@ stage.addEventListener('click', async event => {
     case 'full':
       try {
         if (document.fullscreenElement) await document.exitFullscreen();
-        else await stage.requestFullscreen();
+        else await document.documentElement.requestFullscreen();
       } catch {
         document.querySelector('#announcement').textContent = 'Полный экран недоступен в этом браузере.';
       }
@@ -362,7 +312,7 @@ stage.addEventListener('click', async event => {
       return;
     default:
       if (action.startsWith('history-')) {
-        if (state.rolling) return;
+        if (state.rolling || state.showingResult) return;
         const round = state.history[Number(action.slice(8))];
         if (round) viewRound(round);
         panel.close();
@@ -372,9 +322,8 @@ stage.addEventListener('click', async event => {
       return;
   }
   refresh();
+  chips[state.stakeIndex].scrollIntoView({block:"nearest", inline:"nearest"});
 });
 
-document.addEventListener('fullscreenchange', () => {
-  full.setAttribute('aria-label', document.fullscreenElement ? 'Выйти из полного экрана' : 'Полный экран');
-});
+
 refresh();
